@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Backups written by `gallery` when repointing an editor's marketplace
+product.json.orig

@@ -1,0 +1,9 @@
+[project]
+name = "clean-vscode"
+version = "0.2.0"
+description = "Clean up and sync extensions across VS Code and its forks"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
