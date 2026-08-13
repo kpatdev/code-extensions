@@ -1,4 +1,4 @@
-# clean-vscode
+# code-extensions
 
 Two scripts for managing extensions across VS Code and its forks.
 
