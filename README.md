@@ -106,7 +106,13 @@ folder would look unused, so the script **refuses to delete anything** when:
 - the editor CLI cannot be run (installed state unconfirmable)
 - `extensions.json` is missing, empty, or unparseable
 - `extensions.json` disagrees with the CLI about what is installed
+- an `extensions.json` entry does not name its folder
 - none of the registered folders exist on disk
+- another profile's `extensions.json` cannot be read, or the editor's settings
+  folder (where profiles live) cannot be found. `VSCODE_APPDATA` is honored
+
+Profiles share one extensions directory, so folders registered by any profile
+(`User/profiles/*/extensions.json`) count as in use.
 
 It also only ever deletes plain folder names resolving to a direct child of the
 extensions directory — absolute paths, `..`, and separators are rejected — and
@@ -121,7 +127,7 @@ command repoints a fork at Microsoft's marketplace by rewriting
 `extensionsGallery` in its `product.json`.
 
 ```sh
-uv run code_extensions.py gallery                              # show current
+uv run code_extensions.py gallery                              # show current (all editors)
 uv run code_extensions.py gallery devin --set vscode --dry-run
 uv run code_extensions.py gallery devin antigravity --set vscode
 uv run code_extensions.py gallery devin --restore              # undo
@@ -133,9 +139,18 @@ downloads through its vendor CDN. For `--set vscode` the URLs are copied from
 your actual VS Code install when present, so they match the version you run,
 falling back to built-in defaults otherwise.
 
-The first write saves `product.json.orig` next to the original and never
-overwrites it, so `--restore` always returns to factory. Writes are atomic and
-preserve the file's tab indentation.
+`--set` and `--restore` need explicit editor names, and `--set vscode` never
+patches a Microsoft build (VS Code, Insiders, Exploration), recognized by its
+`applicationName` whatever name it was registered under. A dry run runs the
+same checks as the real write.
+
+The first write saves `product.json.orig` next to the original. It is replaced
+only when the app has updated since (a different `commit`), so it always holds
+the current build's factory file. `--restore` puts that file back byte for
+byte (restoring the code signature), then deletes the backup. If the app has
+updated since, `product.json` is already factory, so only the stale backup is
+removed. Writes are atomic and preserve the file's tab
+indentation.
 
 ### Caveats
 
@@ -167,18 +182,35 @@ uv run code_extensions.py sync --from vscode --to all
 uv run code_extensions.py sync --from cursor --to vscode --include 'ms-python.*'
 uv run code_extensions.py sync --from vscode --to devin --exclude '*theme*'
 
-# Make the target match the source exactly (uninstalls extras)
+# Make the target's extension list match the source (uninstalls extras)
 uv run code_extensions.py sync --from vscode --to devin --prune
+
+# Install the source's exact versions instead of the latest
+uv run code_extensions.py sync --from cursor --to vscode --pin-versions
 ```
+
+By default the target's marketplace picks the version, usually the latest, and
+extensions already installed on the target are left at their version. The plan
+shows the source version for reference.
 
 Notable flags:
 
 - `--dry-run` — print the plan and exit
 - `-y/--yes` — skip the confirmation prompt (required in non-interactive shells)
-- `--prune` — uninstall target extensions the source does not have
+- `--prune` — uninstall target extensions the source does not have, within the
+  same `--include`/`--exclude` scope. Refused if the source CLI cannot be run
+- `--clean` — delete leftover folders on the targets afterwards (asks per editor
+  unless `--yes`); runs even when nothing needs installing
 - `--include-native` — also sync fork-native publishers (`codeium`, `anysphere`, …),
-  which are skipped by default because they only exist in one fork's marketplace
+  which are skipped by default because they only exist in one fork's marketplace.
+  An explicit `--include` match also overrides the skip
 - `--pre-release` — prefer pre-release versions
+- `--pin-versions` — install `id@version` from the source and verify the version.
+  Extensions whose source version is unknown fail rather than install unpinned.
+  Cannot be combined with `--pre-release`
+
+The exit code is non-zero if any target's CLI fails, any install, removal or
+verification fails, or cleanup does not complete.
 
 After every sync the target's CLI is re-queried, so success is confirmed by the
 editor itself rather than inferred from exit codes:
@@ -191,3 +223,9 @@ editor itself rather than inferred from exit codes:
 
 Forks commonly use Open VSX, which does not carry every Microsoft-published
 extension. Those installs fail and are listed at the end of the run.
+
+## Tests
+
+```sh
+uv run python -m unittest discover tests
+```
